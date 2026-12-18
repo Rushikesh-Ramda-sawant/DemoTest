@@ -28,6 +28,8 @@ public sealed class CreateProductEndpoint(
 
     public override async Task HandleAsync(CreateProductRequest request, CancellationToken ct)
     {
+
+
         if (request is null)
             ThrowError("A product request payload is required.", StatusCodes.Status400BadRequest);
 
