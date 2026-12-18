@@ -1,5 +1,4 @@
 using EFCoreDemo.Persistence.Entities;
-using EFCoreDemo.Services.Exceptions;
 using EFCoreDemo.Services.Interfaces;
 using FastEndpoints;
 using FastEndpoints.Swagger;
@@ -31,9 +30,14 @@ public sealed class GetProductByIdEndpoint(
 
         var product = await products.Query(x => x.Id == id)
             .AsNoTracking()
-            .FirstOrDefaultAsync(ct)
-            ?? throw new NotFoundException(nameof(Product), id);
+            .FirstOrDefaultAsync(ct);
 
-        Response = ProductResponse.From(product);
+        if (product is null)
+        {
+            await Send.NotFoundAsync(ct);
+            return;
+        }
+
+        await Send.OkAsync(ProductResponse.From(product), ct);
     }
 }

@@ -1,6 +1,4 @@
-using EFCoreDemo.Services.Exceptions;
 using FastEndpoints;
-using Microsoft.AspNetCore.Diagnostics;
 
 namespace EFCoreDemo.Api.Extensions;
 
@@ -18,30 +16,27 @@ public static class ExceptionMiddleware
 
     public static void ConfigureExceptionHandler(this IApplicationBuilder app)
     {
-        app.UseExceptionHandler(new ExceptionHandlerOptions
+        app.Use(async (context, next) =>
         {
-            SuppressDiagnosticsCallback = ctx =>
-                ctx.Exception is NotFoundException or ValidationFailureException,
-            ExceptionHandler = async context =>
+            try
             {
-                var feature = context.Features.Get<IExceptionHandlerFeature>();
-                if (feature is null || context.Response.HasStarted)
+                await next(context);
+            }
+            catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
+            {
+                // Client disconnected before the response finished.
+            }
+            catch (ValidationFailureException ex)
+            {
+                if (context.Response.HasStarted)
                     return;
 
-                var exception = feature.Error;
-                var statusCode = ResolveStatusCode(exception);
-
-                Dictionary<string, string[]>? errors = null;
-                if (statusCode != StatusCodes.Status500InternalServerError &&
-                    exception is ValidationFailureException validation &&
-                    validation.Failures is not null)
-                {
-                    errors = validation.Failures
-                        .GroupBy(f => f.PropertyName)
-                        .ToDictionary(
-                            g => g.Key,
-                            g => g.Select(f => f.ErrorMessage).ToArray());
-                }
+                var statusCode = ex.StatusCode ?? StatusCodes.Status400BadRequest;
+                var errors = ex.Failures?
+                    .GroupBy(f => f.PropertyName)
+                    .ToDictionary(
+                        g => g.Key,
+                        g => g.Select(f => f.ErrorMessage).ToArray());
 
                 context.Response.ContentType = "application/json";
                 context.Response.StatusCode = statusCode;
@@ -49,19 +44,30 @@ public static class ExceptionMiddleware
                 await context.Response.WriteAsJsonAsync(new ApiErrorResponse
                 {
                     StatusCode = statusCode,
-                    Message = statusCode == StatusCodes.Status500InternalServerError
-                        ? UnexpectedErrorMessage
-                        : exception.Message,
+                    Message = ex.Message,
                     Errors = errors
+                });
+            }
+            catch (Exception ex)
+            {
+                var logger = context.RequestServices
+                    .GetRequiredService<ILoggerFactory>()
+                    .CreateLogger("ExceptionMiddleware");
+                logger.LogError(ex, "Unhandled exception while processing {Method} {Path}.",
+                    context.Request.Method, context.Request.Path);
+
+                if (context.Response.HasStarted)
+                    return;
+
+                context.Response.ContentType = "application/json";
+                context.Response.StatusCode = StatusCodes.Status500InternalServerError;
+
+                await context.Response.WriteAsJsonAsync(new ApiErrorResponse
+                {
+                    StatusCode = StatusCodes.Status500InternalServerError,
+                    Message = UnexpectedErrorMessage
                 });
             }
         });
     }
-
-    private static int ResolveStatusCode(Exception exception) => exception switch
-    {
-        ValidationFailureException validation => validation.StatusCode ?? StatusCodes.Status400BadRequest,
-        NotFoundException => StatusCodes.Status404NotFound,
-        _ => StatusCodes.Status500InternalServerError
-    };
 }
