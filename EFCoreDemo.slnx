@@ -1,3 +1,5 @@
 <Solution>
-  <Project Path="EFCoreDemo.csproj" />
+  <Project Path="EFCoreDemo.Api/EFCoreDemo.Api.csproj" />
+  <Project Path="EFCoreDemo.Persistence/EFCoreDemo.Persistence.csproj" />
+  <Project Path="EFCoreDemo.Services/EFCoreDemo.Services.csproj" />
 </Solution>
